@@ -147,3 +147,14 @@ filtering, preservation of hidden groups, per-theme alias uniqueness, importer p
 theme incl. conflicts, exporter duplicate check, migration `shouldRun()` for scoped
 files (theme missing → false, run → false, recreated theme → true), backward
 compatibility without themes. PHPStan level 6 and tests on Contao 5.7 and 6.0.
+
+## Changes during implementation
+
+- Contao 6 escapes strings returned by `label_callback`s (`RecordLabel::fromCallback()`
+  treats them as plain text). The group list label (title, alias, theme names) is
+  returned as `RecordLabel::fromHtml()` on Contao 6 and as a string on 5.7.
+- The `themes` field sits in the "Visibility" legend before "Show in"; the list panel
+  can filter by theme.
+- Checked end to end in a Contao 6.0 installation: schema update (`alias` unique key
+  → index, `themes` column, `tl_pcu_preset_import`), group list and edit form, import
+  preview into a theme (existing unrestricted groups are matched), export theme filter.

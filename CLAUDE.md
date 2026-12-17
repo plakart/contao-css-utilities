@@ -22,6 +22,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Back-end templates live in `contao/templates/` with a `.twig-root` marker**, otherwise Contao flattens `backend/pcu_css_classes/*` to `@Contao/*.html.twig`.
 - **Searchable selects use the custom element `<pcu-class-select>`** (`public/js/class-select.js`) with the global `Choices`: Contao's `contao--choices` controller only enables search for more than 7 options, and its Stimulus app is not reachable from bundles. The element must defer its init while the document is still loading (its `<select>` child is not parsed yet in `connectedCallback`).
 - **Back-end forms of the import/export use `data-turbo="false"`** (file download, non-redirect POST responses).
+- **Theme scope (2.1):** `tl_pcu_class_group.themes` empty = all themes. Aliases are unique per overlapping theme scope (no DB unique key; validated in `ClassGroupListener`), so every lookup by alias must go through the record's theme (`ThemeResolver::scopeTheme()`). The resolver re-implements the page layout inheritance of `PageModel::loadDetails()` with DBAL on purpose (no model registry side effects, testable).
+- **Groups hidden by their theme keep their stored selection on save** (`SelectionNormalizer::preserve()`, used by the widget validator and `ClassAttributeListener`); groups dropped by target/type are still removed.
+- **The preset format has no theme field** — the theme is chosen at import time. Scoped preset files (`preset_files`) are tracked per theme ID + configured path in `tl_pcu_preset_import`, which keeps `PresetFileMigration::shouldRun()` false after `run()` even if nothing was new.
+- **Contao 6 escapes strings returned by label callbacks**: return `RecordLabel::fromHtml()` there (see `ClassGroupListener::listLabel()`).
 
 ## Conventions
 
