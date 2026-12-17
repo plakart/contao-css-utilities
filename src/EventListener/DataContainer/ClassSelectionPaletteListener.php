@@ -8,6 +8,7 @@ use Contao\CoreBundle\DataContainer\PaletteManipulator;
 use Contao\DataContainer;
 use Doctrine\DBAL\Connection;
 use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\EventListener\LoadDataContainerListener;
 use Plakart\CssUtilitiesBundle\Target\Target;
 use Plakart\CssUtilitiesBundle\Target\TargetRegistry;
@@ -28,6 +29,7 @@ class ClassSelectionPaletteListener
         private readonly ClassGroupRepository $groups,
         private readonly Connection $connection,
         private readonly UtilityPaletteListener $utilityPalette,
+        private readonly ThemeResolver $themes,
     ) {
     }
 
@@ -64,20 +66,23 @@ class ClassSelectionPaletteListener
     }
 
     /**
-     * With a record ID only the groups for its type count; without one (e.g. "edit
-     * multiple") any group of the target is enough, the widget filters per record.
+     * With a record ID only the groups for its type and theme count; without one (e.g.
+     * "edit multiple") any group of the target is enough, the widget filters per record.
      */
     private function hasGroups(Target $target, DataContainer $dc): bool
     {
-        if (null === $target->typeField || !$dc->id) {
+        if (!$dc->id) {
             return $this->groups->hasPublishedForTarget($target->key);
         }
 
-        $type = $this->connection->fetchOne(
-            \sprintf('SELECT %s FROM %s WHERE id = ?', $target->typeField, $target->table),
-            [(int) $dc->id],
-        );
+        $row = $this->connection->fetchAssociative(\sprintf('SELECT * FROM %s WHERE id = ?', $target->table), [(int) $dc->id]);
 
-        return [] !== $this->groups->findPublishedFor($target->key, false === $type ? null : (string) $type);
+        if (false === $row) {
+            return $this->groups->hasPublishedForTarget($target->key);
+        }
+
+        $type = null === $target->typeField ? null : (string) ($row[$target->typeField] ?? '');
+
+        return [] !== $this->groups->findPublishedFor($target->key, $type, $this->themes->scopeTheme($target->table, $row));
     }
 }

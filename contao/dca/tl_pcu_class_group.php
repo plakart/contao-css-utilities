@@ -15,7 +15,8 @@ $GLOBALS['TL_DCA']['tl_pcu_class_group'] = [
         'sql' => [
             'keys' => [
                 'id' => 'primary',
-                'alias' => 'unique',
+                // Unique per theme scope, validated in ClassGroupListener::saveAlias()
+                'alias' => 'index',
             ],
         ],
     ],
@@ -24,7 +25,7 @@ $GLOBALS['TL_DCA']['tl_pcu_class_group'] = [
             'mode' => DataContainer::MODE_SORTED,
             'fields' => ['title'],
             'flag' => DataContainer::SORT_INITIAL_LETTER_ASC,
-            'panelLayout' => 'search,limit',
+            'panelLayout' => 'filter;search,limit',
             'defaultSearchField' => 'title',
         ],
         'label' => [
@@ -50,7 +51,7 @@ $GLOBALS['TL_DCA']['tl_pcu_class_group'] = [
         ],
     ],
     'palettes' => [
-        'default' => '{title_legend},title,alias,multiple;{target_legend},targets;{publish_legend},published',
+        'default' => '{title_legend},title,alias,multiple;{target_legend},themes,targets;{publish_legend},published',
     ],
     'fields' => [
         'id' => [
@@ -68,13 +69,21 @@ $GLOBALS['TL_DCA']['tl_pcu_class_group'] = [
         'alias' => [
             'search' => true,
             'inputType' => 'text',
-            'eval' => ['doNotCopy' => true, 'unique' => true, 'maxlength' => 64, 'tl_class' => 'w50'],
+            'eval' => ['doNotCopy' => true, 'maxlength' => 64, 'tl_class' => 'w50'],
             'sql' => ['type' => 'string', 'length' => 64, 'default' => '', 'platformOptions' => ['collation' => 'ascii_bin']],
         ],
         'multiple' => [
             'inputType' => 'checkbox',
             'eval' => ['tl_class' => 'w50 m12'],
             'sql' => ['type' => 'boolean', 'default' => false],
+        ],
+        'themes' => [
+            'filter' => true,
+            'inputType' => 'checkbox',
+            'foreignKey' => 'tl_theme.name',
+            'eval' => ['multiple' => true, 'tl_class' => 'clr'],
+            'sql' => ['type' => 'blob', 'length' => 65535, 'notnull' => false],
+            'relation' => ['type' => 'hasMany', 'load' => 'lazy'],
         ],
         'targets' => [
             'inputType' => 'checkbox',

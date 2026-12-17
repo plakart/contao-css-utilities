@@ -7,10 +7,12 @@ namespace Plakart\CssUtilitiesBundle\Controller\Backend;
 use Contao\CoreBundle\Controller\Backend\AbstractBackendController;
 use Contao\CoreBundle\Security\ContaoCorePermissions;
 use Contao\Message;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\Preset\ImportPlan;
 use Plakart\CssUtilitiesBundle\Preset\InvalidPresetException;
 use Plakart\CssUtilitiesBundle\Preset\PresetImporter;
 use Plakart\CssUtilitiesBundle\Preset\PresetSerializer;
+use Plakart\CssUtilitiesBundle\Preset\PresetSources;
 use Plakart\CssUtilitiesBundle\Widget\ClassSelectionWidget;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -34,7 +36,8 @@ class ImportController extends AbstractBackendController
 
     public function __construct(
         private readonly PresetImporter $importer,
-        private readonly string $presetFile,
+        private readonly PresetSources $sources,
+        private readonly ThemeResolver $themes,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -47,7 +50,7 @@ class ImportController extends AbstractBackendController
 
         try {
             if ('preview' === $step) {
-                return $this->preview($this->readSource($request));
+                return $this->preview(...$this->readSource($request));
             }
 
             if ('apply' === $step) {
@@ -60,9 +63,9 @@ class ImportController extends AbstractBackendController
         return $this->renderUpload();
     }
 
-    private function preview(string $json): Response
+    private function preview(string $json, ?int $theme): Response
     {
-        $plan = $this->importer->plan(PresetSerializer::fromJson($json));
+        $plan = $this->importer->plan(PresetSerializer::fromJson($json), $theme);
 
         $GLOBALS['TL_CSS'][] = ClassSelectionWidget::STYLESHEET;
 
@@ -71,6 +74,9 @@ class ImportController extends AbstractBackendController
             'title' => $this->lang('pcu_import_headline'),
             'plan' => $plan,
             'json' => base64_encode($json),
+            'theme' => $theme,
+            'theme_name' => null === $theme ? null : ($this->themes->themeNames()[$theme] ?? null),
+            'has_themes' => [] !== $this->themes->themeNames(),
         ]);
     }
 
@@ -83,11 +89,13 @@ class ImportController extends AbstractBackendController
         }
 
         $preset = PresetSerializer::fromJson($json);
+        $theme = $this->theme($request);
         $result = $this->importer->apply(
             $preset,
-            self::selection($this->importer->plan($preset), $request),
+            self::selection($this->importer->plan($preset, $theme), $request),
             self::updates($request),
             self::steps($request, 'spacing'),
+            $theme,
         );
 
         Message::addConfirmation(\sprintf(
@@ -115,6 +123,10 @@ class ImportController extends AbstractBackendController
         foreach ($plan->groups as $item) {
             $group = $item['group'];
             $selected = \is_array($classes[$group->alias] ?? null) ? array_values(array_map(strval(...), $classes[$group->alias])) : [];
+
+            if ($item['conflict'] ?? false) {
+                continue;
+            }
 
             // New groups need their own checkbox, existing ones only receive new classes
             if ($item['isNew'] ? \in_array($group->alias, $groups, true) : [] !== $selected) {
@@ -153,16 +165,42 @@ class ImportController extends AbstractBackendController
         return array_values(array_map(intval(...), $request->request->all($key)));
     }
 
-    private function readSource(Request $request): string
+    /**
+     * The submitted target theme, if it exists.
+     */
+    private function theme(Request $request): ?int
     {
-        if ('file' === $request->request->getString('source')) {
-            $json = is_file($this->presetFile) ? file_get_contents($this->presetFile) : false;
+        $theme = $request->request->getInt('theme');
 
-            if (false === $json) {
-                throw new InvalidPresetException(\sprintf($this->lang('pcu_import_no_file'), $this->presetFile));
+        return isset($this->themes->themeNames()[$theme]) ? $theme : null;
+    }
+
+    /**
+     * @return array{0: string, 1: int|null} JSON and target theme
+     */
+    private function readSource(Request $request): array
+    {
+        $source = $request->request->getString('source');
+
+        if (str_starts_with($source, 'file-')) {
+            $file = $this->sources->get((int) substr($source, 5));
+            $json = null !== $file && is_file($file->path) ? file_get_contents($file->path) : false;
+
+            if (null === $file || false === $json) {
+                throw new InvalidPresetException(\sprintf($this->lang('pcu_import_no_file'), $file->path ?? $source));
             }
 
-            return $json;
+            if (!$file->isScoped()) {
+                return [$json, $this->theme($request)];
+            }
+
+            $theme = $this->themes->findThemeIdByName((string) $file->theme);
+
+            if (null === $theme) {
+                throw new InvalidPresetException(\sprintf($this->lang('pcu_import_unknown_theme'), $file->theme, $file->name));
+            }
+
+            return [$json, $theme];
         }
 
         $file = $request->files->get('preset');
@@ -175,18 +213,25 @@ class ImportController extends AbstractBackendController
             throw new InvalidPresetException($this->lang('pcu_import_too_large'));
         }
 
-        return (string) file_get_contents($file->getPathname());
+        return [(string) file_get_contents($file->getPathname()), $this->theme($request)];
     }
 
     private function renderUpload(?string $error = null): Response
     {
         $GLOBALS['TL_CSS'][] = ClassSelectionWidget::STYLESHEET;
 
+        $files = [];
+
+        foreach ($this->sources->existing() as $index => $source) {
+            $files[] = ['index' => $index, 'path' => $source->path, 'theme' => $source->theme];
+        }
+
         return $this->render('@Contao/backend/pcu_css_classes/import.html.twig', [
             'headline' => $this->lang('pcu_import_headline'),
             'title' => $this->lang('pcu_import_headline'),
             'import_error' => $error,
-            'preset_file' => is_file($this->presetFile) ? $this->presetFile : null,
+            'preset_files' => $files,
+            'themes' => $this->themes->themeNames(),
         ]);
     }
 

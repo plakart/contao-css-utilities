@@ -54,6 +54,53 @@ final class SelectionNormalizer
     }
 
     /**
+     * Stored selections of groups that are hidden for the record only because of their
+     * theme restriction. They are kept on save so that a record whose theme cannot be
+     * resolved (or that moved to another theme) does not lose its classes.
+     *
+     * @param mixed            $stored  array or serialized array of group alias => class(es)
+     * @param list<ClassGroup> $hidden  groups hidden by their theme restriction
+     * @param list<ClassGroup> $visible groups available for the record (take precedence)
+     *
+     * @return array<string, list<string>>
+     */
+    public static function preserve(mixed $stored, array $hidden, array $visible): array
+    {
+        if (\is_string($stored)) {
+            $stored = StringUtil::deserialize($stored, true);
+        }
+
+        if (!\is_array($stored) || [] === $hidden) {
+            return [];
+        }
+
+        $visibleAliases = array_map(static fn (ClassGroup $group): string => $group->alias, $visible);
+        $known = [];
+
+        foreach ($hidden as $group) {
+            if (!\in_array($group->alias, $visibleAliases, true)) {
+                $known[$group->alias] = [...$known[$group->alias] ?? [], ...array_keys($group->classes)];
+            }
+        }
+
+        $preserved = [];
+
+        foreach ($known as $alias => $classes) {
+            $values = $stored[$alias] ?? [];
+            $values = array_values(array_unique(array_filter(
+                \is_array($values) ? $values : [$values],
+                static fn (mixed $value): bool => \is_string($value) && \in_array($value, $classes, true),
+            )));
+
+            if ([] !== $values) {
+                $preserved[$alias] = $values;
+            }
+        }
+
+        return $preserved;
+    }
+
+    /**
      * Flattens a normalized selection into a list of classes.
      *
      * @param array<string, list<string>> $selection

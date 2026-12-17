@@ -4,7 +4,7 @@ services:
         autoconfigure: true
         bind:
             $bundles: '%kernel.bundles%'
-            $presetFile: '%plakart_css_utilities.preset_file%'
+            $presetSources: '%plakart_css_utilities.preset_sources%'
 
     Plakart\CssUtilitiesBundle\:
         resource: '../src/'
@@ -23,11 +23,15 @@ services:
             - '../src/Preset/InvalidPresetException.php'
             - '../src/Preset/ImportPlan.php'
             - '../src/Preset/PresetSpacingStep.php'
+            - '../src/Preset/PresetSource.php'
 
     Plakart\CssUtilitiesBundle\Target\TargetRegistry:
         public: true
 
     Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository:
+        public: true
+
+    Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver:
         public: true
 
     # Registered as array callbacks in LoadDataContainerListener

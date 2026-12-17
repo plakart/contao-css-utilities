@@ -11,6 +11,7 @@ use Contao\Widget;
 use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroup;
 use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository;
 use Plakart\CssUtilitiesBundle\ClassSelection\SelectionNormalizer;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\Target\TargetRegistry;
 
 /**
@@ -34,11 +35,20 @@ class ClassSelectionWidget extends Widget
     private ?array $groups = null;
 
     /**
-     * @param list<ClassGroup> $groups
+     * Groups that apply to the record but are hidden by their theme restriction.
+     *
+     * @var list<ClassGroup>
      */
-    public function setGroups(array $groups): void
+    private array $hiddenGroups = [];
+
+    /**
+     * @param list<ClassGroup> $groups
+     * @param list<ClassGroup> $hidden groups hidden by their theme restriction, their stored selection is kept
+     */
+    public function setGroups(array $groups, array $hidden = []): void
     {
         $this->groups = $groups;
+        $this->hiddenGroups = $hidden;
     }
 
     public function generate(): string
@@ -58,7 +68,11 @@ class ClassSelectionWidget extends Widget
 
     protected function validator($varInput): string
     {
-        $selection = SelectionNormalizer::normalize($varInput, $this->getGroups());
+        $groups = $this->getGroups();
+
+        // $this->varValue still holds the stored value here
+        $selection = SelectionNormalizer::normalize($varInput, $groups)
+            + SelectionNormalizer::preserve($this->varValue, $this->hiddenGroups, $groups);
 
         return [] === $selection ? '' : serialize($selection);
     }
@@ -126,13 +140,13 @@ class ClassSelectionWidget extends Widget
             return $this->groups = [];
         }
 
-        $type = null;
+        $record = $dc->getCurrentRecord() ?? [];
+        $type = null !== $target->typeField && isset($record[$target->typeField]) ? (string) $record[$target->typeField] : null;
+        $theme = $container->get(ThemeResolver::class)->scopeTheme($target->table, $record);
+        $repository = $container->get(ClassGroupRepository::class);
 
-        if (null !== $target->typeField) {
-            $record = $dc->getCurrentRecord();
-            $type = isset($record[$target->typeField]) ? (string) $record[$target->typeField] : null;
-        }
+        $this->hiddenGroups = $repository->findHiddenFor($target->key, $type, $theme);
 
-        return $this->groups = $container->get(ClassGroupRepository::class)->findPublishedFor($target->key, $type);
+        return $this->groups = $repository->findPublishedFor($target->key, $type, $theme);
     }
 }

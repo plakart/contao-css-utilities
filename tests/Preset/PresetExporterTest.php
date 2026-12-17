@@ -89,6 +89,16 @@ final class PresetExporterTest extends TestCase
     /**
      * @return list<string>
      */
+    public function testFindsDuplicateAliases(): void
+    {
+        self::insertGroup($this->connection, ['title' => 'Buttons B', 'alias' => 'buttons', 'targets' => ['content'], 'themes' => ['2']], ['b' => 'B']);
+
+        $exporter = new PresetExporter($this->connection);
+
+        self::assertNull(PresetExporter::findDuplicateAlias(new Preset()));
+        self::assertSame('buttons', PresetExporter::findDuplicateAlias($exporter->export()));
+    }
+
     private static function aliases(Preset $preset): array
     {
         return array_map(static fn (PresetGroup $group): string => $group->alias, $preset->groups);

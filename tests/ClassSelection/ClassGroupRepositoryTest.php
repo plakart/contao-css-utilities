@@ -101,6 +101,40 @@ final class ClassGroupRepositoryTest extends TestCase
         self::assertCount(1, $repository->findPublishedFor('page', null));
     }
 
+    public function testFiltersByTheme(): void
+    {
+        $connection = self::createConnection();
+
+        self::insertGroup($connection, ['title' => 'Alpha', 'alias' => 'all', 'targets' => ['page']], ['x' => 'X']);
+        self::insertGroup($connection, ['title' => 'Buttons A', 'alias' => 'buttons', 'targets' => ['page'], 'themes' => ['1']], ['a' => 'A']);
+        self::insertGroup($connection, ['title' => 'Buttons B', 'alias' => 'buttons', 'targets' => ['page'], 'themes' => ['2', '3']], ['b' => 'B']);
+
+        $repository = new ClassGroupRepository($connection);
+
+        self::assertSame(['all', 'buttons'], self::aliases($repository->findPublishedFor('page', null, 1)));
+        self::assertSame(['a' => 'A'], $repository->findPublishedFor('page', null, 1)[1]->classes);
+        self::assertSame(['b' => 'B'], $repository->findPublishedFor('page', null, 3)[1]->classes);
+        self::assertSame(['all'], self::aliases($repository->findPublishedFor('page', null, 4)));
+        self::assertSame(['all'], self::aliases($repository->findPublishedFor('page', null)));
+
+        self::assertSame([[2, 3]], array_map(static fn (ClassGroup $group): array => $group->themes, $repository->findHiddenFor('page', null, 1)));
+        self::assertCount(2, $repository->findHiddenFor('page', null));
+        self::assertSame([], $repository->findHiddenFor('article', null, 1));
+    }
+
+    public function testThemeHelpers(): void
+    {
+        self::assertSame([], ClassGroupRepository::normalizeThemes(null));
+        self::assertSame([], ClassGroupRepository::normalizeThemes(''));
+        self::assertSame([2, 5], ClassGroupRepository::normalizeThemes(serialize(['5', '2', '5', '0'])));
+        self::assertSame([1], ClassGroupRepository::normalizeThemes(['1', '']));
+
+        self::assertTrue(ClassGroupRepository::themesOverlap([], [1]));
+        self::assertTrue(ClassGroupRepository::themesOverlap([2], []));
+        self::assertTrue(ClassGroupRepository::themesOverlap([1, 2], [2, 3]));
+        self::assertFalse(ClassGroupRepository::themesOverlap([1], [2]));
+    }
+
     /**
      * @param list<ClassGroup> $groups
      *

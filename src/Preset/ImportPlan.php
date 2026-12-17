@@ -10,7 +10,7 @@ namespace Plakart\CssUtilitiesBundle\Preset;
  *
  * @phpstan-type Change array{field: string, old: string, new: string}
  * @phpstan-type ClassItem array{class: PresetClass, isNew: bool, changes: list<Change>}
- * @phpstan-type GroupItem array{group: PresetGroup, isNew: bool, changes: list<Change>, classes: list<ClassItem>}
+ * @phpstan-type GroupItem array{group: PresetGroup, isNew: bool, changes: list<Change>, classes: list<ClassItem>, conflict?: bool}
  * @phpstan-type SpacingItem array{step: PresetSpacingStep, isNew: bool, changes: list<Change>}
  */
 final readonly class ImportPlan
@@ -22,7 +22,16 @@ final readonly class ImportPlan
     public function __construct(
         public array $groups,
         public array $spacing = [],
+        public ?int $theme = null,
     ) {
+    }
+
+    /**
+     * Groups that cannot be imported because their alias is used by theme-restricted groups.
+     */
+    public function countConflicts(): int
+    {
+        return \count(array_filter($this->groups, static fn (array $group): bool => $group['conflict'] ?? false));
     }
 
     public function countNewSpacing(): int
@@ -37,7 +46,7 @@ final readonly class ImportPlan
 
     public function countNewGroups(): int
     {
-        return \count(array_filter($this->groups, static fn (array $group): bool => $group['isNew']));
+        return \count(array_filter($this->groups, static fn (array $group): bool => $group['isNew'] && !($group['conflict'] ?? false)));
     }
 
     public function countNewClasses(): int
@@ -69,6 +78,10 @@ final readonly class ImportPlan
         $count = 0;
 
         foreach ($this->groups as $group) {
+            if ($group['conflict'] ?? false) {
+                continue;
+            }
+
             $count += \count(array_filter($group['classes'], $filter));
         }
 

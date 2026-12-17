@@ -9,6 +9,7 @@ use Contao\StringUtil;
 use Doctrine\DBAL\Connection;
 use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository;
 use Plakart\CssUtilitiesBundle\ClassSelection\SelectionNormalizer;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\EventListener\LoadDataContainerListener;
 use Plakart\CssUtilitiesBundle\Target\Target;
 use Plakart\CssUtilitiesBundle\Target\TargetRegistry;
@@ -26,6 +27,7 @@ class ClassAttributeListener
         private readonly Connection $connection,
         private readonly TargetRegistry $targets,
         private readonly ClassGroupRepository $groups,
+        private readonly ThemeResolver $themes,
     ) {
     }
 
@@ -61,8 +63,13 @@ class ClassAttributeListener
     public function computeUpdates(Target $target, array $row): array
     {
         $type = null === $target->typeField ? null : (string) ($row[$target->typeField] ?? '');
-        $groups = $this->groups->findPublishedFor($target->key, $type);
-        $selection = SelectionNormalizer::normalize($row[LoadDataContainerListener::FIELD] ?? null, $groups);
+        $theme = $this->themes->scopeTheme($target->table, $row);
+        $groups = $this->groups->findPublishedFor($target->key, $type, $theme);
+        $stored = $row[LoadDataContainerListener::FIELD] ?? null;
+
+        // Groups hidden by their theme restriction keep their selection (see SelectionNormalizer::preserve())
+        $selection = SelectionNormalizer::normalize($stored, $groups)
+            + SelectionNormalizer::preserve($stored, $this->groups->findHiddenFor($target->key, $type, $theme), $groups);
 
         $strip = $this->groups->findAllClassTokens();
         $add = [];
@@ -98,10 +105,9 @@ class ClassAttributeListener
         }
 
         // Drop selections of groups that no longer apply (e.g. after a type change)
-        $stored = $row[LoadDataContainerListener::FIELD] ?? null;
         $normalized = [] === $selection ? null : serialize($selection);
 
-        if ($normalized !== $stored && !(null === $normalized && ('' === $stored || null === $stored))) {
+        if ($normalized !== ('' === $stored ? null : $stored)) {
             $updates[LoadDataContainerListener::FIELD] = $normalized;
         }
 

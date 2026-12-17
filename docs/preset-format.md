@@ -4,6 +4,11 @@ The JSON format used by the back-end export, the back-end import and the theme
 preset file (`files/theme/css-classes.json` by default). A file exported from the
 back end can be used as a theme preset file as is.
 
+The format does not contain theme restrictions (version 2.1 of the bundle added them):
+theme IDs are installation-specific and one file is often shared by several websites.
+The theme is chosen when importing (back-end import or `preset_files`), and groups
+imported into a theme are restricted to it.
+
 ## Example
 
 ```json
@@ -50,7 +55,7 @@ back end can be used as a theme preset file as is.
 
 | Key | Required | Value |
 |---|---|---|
-| `alias` | yes | Stable key, `a-z`, `0-9`, `-`, `_`, max. 64 characters, unique within the file. Imports match existing groups by alias. **Do not rename** — records store their selection under it |
+| `alias` | yes | Stable key, `a-z`, `0-9`, `-`, `_`, max. 64 characters, unique within the file. Imports match existing groups by alias (within the target theme). **Do not rename** — records store their selection under it |
 | `title` | yes | Label of the select field |
 | `multiple` | no | `true` = several classes of the group can be selected, default `false` |
 | `targets` | no | Object: target key → list of types. `[]` = all types. Default `{}` (group is not shown anywhere) |

@@ -68,6 +68,20 @@ final class ClassSelectionWidgetTest extends ContaoTestCase
         self::assertSame('', $widget->callValidator(['buttons' => '', 'spacing' => '']));
     }
 
+    public function testValidatorKeepsSelectionsOfGroupsHiddenByTheirTheme(): void
+    {
+        $widget = $this->createWidget(serialize(['buttons' => ['btn-a'], 'hero' => ['hero-b'], 'gone' => ['x']]));
+        $widget->setGroups(
+            [new ClassGroup(1, 'buttons', 'Buttons', false, [], ['btn-a' => 'A', 'btn-b' => 'B'])],
+            [new ClassGroup(2, 'hero', 'Hero', false, [], ['hero-b' => 'Hero B'], [2])],
+        );
+
+        self::assertSame(
+            serialize(['buttons' => ['btn-b'], 'hero' => ['hero-b']]),
+            $widget->callValidator(['buttons' => 'btn-b']),
+        );
+    }
+
     private function createWidget(string $value): TestableClassSelectionWidget
     {
         $widget = new TestableClassSelectionWidget(['id' => 'pcuClasses', 'name' => 'pcuClasses', 'value' => $value]);

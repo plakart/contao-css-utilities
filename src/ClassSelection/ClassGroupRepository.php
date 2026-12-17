@@ -27,15 +27,30 @@ class ClassGroupRepository implements ResetInterface
     }
 
     /**
-     * Published groups with at least one published class that apply to the target and type.
+     * Published groups with at least one published class that apply to the target and
+     * type and are visible in the theme (null = only groups without theme restriction).
      *
      * @return list<ClassGroup>
      */
-    public function findPublishedFor(string $targetKey, ?string $type): array
+    public function findPublishedFor(string $targetKey, ?string $type, ?int $theme = null): array
     {
         return array_values(array_filter(
             $this->loadGroups(),
-            static fn (ClassGroup $group): bool => $group->appliesTo($targetKey, $type),
+            static fn (ClassGroup $group): bool => $group->appliesTo($targetKey, $type) && $group->isVisibleIn($theme),
+        ));
+    }
+
+    /**
+     * Published groups that apply to the target and type but are hidden in the theme
+     * because of their theme restriction.
+     *
+     * @return list<ClassGroup>
+     */
+    public function findHiddenFor(string $targetKey, ?string $type, ?int $theme = null): array
+    {
+        return array_values(array_filter(
+            $this->loadGroups(),
+            static fn (ClassGroup $group): bool => $group->appliesTo($targetKey, $type) && !$group->isVisibleIn($theme),
         ));
     }
 
@@ -115,10 +130,50 @@ class ClassGroupRepository implements ResetInterface
                 (bool) $row['multiple'],
                 self::targetsFromRow($row),
                 $classes[$id],
+                self::themesFromRow($row),
             );
         }
 
         return $this->groups = $groups;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     *
+     * @return list<int>
+     */
+    public static function themesFromRow(array $row): array
+    {
+        return self::normalizeThemes($row['themes'] ?? null);
+    }
+
+    /**
+     * @param mixed $value serialized or plain list of theme IDs
+     *
+     * @return list<int> sorted, unique, positive IDs
+     */
+    public static function normalizeThemes(mixed $value): array
+    {
+        if (!\is_array($value)) {
+            $value = StringUtil::deserialize(\is_string($value) ? $value : null, true);
+        }
+
+        $themes = array_values(array_unique(array_filter(array_map(intval(...), $value), static fn (int $id): bool => $id > 0)));
+        sort($themes);
+
+        return $themes;
+    }
+
+    /**
+     * Whether two groups with these theme restrictions would both be visible in some
+     * theme ([] = all themes), i.e. must not share an alias.
+     *
+     * @param list<int> $a
+     * @param list<int> $b
+     */
+    public static function themesOverlap(array $a, array $b): bool
+    {
+        return [] === $a || [] === $b || [] !== array_intersect($a, $b);
     }
 
     /**

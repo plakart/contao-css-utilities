@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace Plakart\CssUtilitiesBundle\EventListener\DataContainer;
 
 use Contao\CoreBundle\DataContainer\PaletteManipulator;
+use Contao\CoreBundle\DataContainer\RecordLabel;
 use Contao\CoreBundle\DependencyInjection\Attribute\AsCallback;
 use Contao\CoreBundle\Slug\Slug;
 use Contao\DataContainer;
 use Contao\StringUtil;
 use Doctrine\DBAL\Connection;
+use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\Target\TargetRegistry;
+use Symfony\Component\HttpFoundation\RequestStack;
 
 /**
- * DCA callbacks of tl_pcu_class_group: target and type options, type fields, alias.
+ * DCA callbacks of tl_pcu_class_group: target and type options, type fields, alias, themes.
  */
 class ClassGroupListener
 {
@@ -30,6 +34,8 @@ class ClassGroupListener
         private readonly TargetRegistry $targets,
         private readonly Connection $connection,
         private readonly Slug $slug,
+        private readonly RequestStack $requestStack,
+        private readonly ThemeResolver $themeResolver,
     ) {
     }
 
@@ -113,16 +119,22 @@ class ClassGroupListener
     }
 
     /**
-     * Generates the alias from the title if empty and validates it.
+     * Generates the alias from the title if empty and validates it. The alias must be
+     * unique among groups whose theme restrictions overlap.
      */
     #[AsCallback('tl_pcu_class_group', 'fields.alias.save')]
     public function saveAlias(mixed $value, DataContainer $dc): string
     {
         $value = trim((string) $value);
+        $themes = $this->submittedThemes($dc);
 
         if ('' !== $value) {
             if (!self::isValidAlias($value)) {
                 throw new \RuntimeException($GLOBALS['TL_LANG']['tl_pcu_class_group']['invalidAlias'] ?? 'Invalid alias.');
+            }
+
+            if ($this->isAliasTaken($value, $themes, (int) $dc->id)) {
+                throw new \RuntimeException(\sprintf($GLOBALS['TL_LANG']['tl_pcu_class_group']['aliasTaken'] ?? 'The alias "%s" is already used.', $value));
             }
 
             return $value;
@@ -134,12 +146,128 @@ class ClassGroupListener
         return $this->slug->generate(
             '' !== $title ? $title : 'group',
             ['validChars' => '0-9a-z', 'delimiter' => '-', 'locale' => 'de'],
-            fn (string $alias): bool => false !== $this->connection->fetchOne(
-                'SELECT id FROM tl_pcu_class_group WHERE alias = ? AND id != ?',
-                [$alias, (int) $dc->id],
-            ),
+            fn (string $alias): bool => $this->isAliasTaken($alias, $themes, (int) $dc->id),
             'group-',
         );
+    }
+
+    /**
+     * Validates the alias against the new theme restriction when the alias itself is not
+     * part of the submit (e.g. "edit multiple" with only this field); otherwise the alias
+     * callback validates both, independent of the field order.
+     */
+    #[AsCallback('tl_pcu_class_group', 'fields.themes.save')]
+    public function saveThemes(mixed $value, DataContainer $dc): mixed
+    {
+        if (null !== $this->submittedValue($dc, 'alias')) {
+            return $value;
+        }
+
+        $alias = (string) ($dc->getCurrentRecord()['alias'] ?? '');
+
+        if ('' !== $alias && $this->isAliasTaken($alias, ClassGroupRepository::normalizeThemes($value), (int) $dc->id)) {
+            throw new \RuntimeException(\sprintf($GLOBALS['TL_LANG']['tl_pcu_class_group']['aliasTaken'] ?? 'The alias "%s" is already used.', $alias));
+        }
+
+        return $value;
+    }
+
+    /**
+     * Whether another group with this alias is visible in one of the themes ([] = all themes).
+     *
+     * @param list<int> $themes
+     */
+    public function isAliasTaken(string $alias, array $themes, int $id): bool
+    {
+        $rows = $this->connection->fetchAllAssociative(
+            'SELECT themes FROM tl_pcu_class_group WHERE alias = ? AND id != ?',
+            [$alias, $id],
+        );
+
+        foreach ($rows as $row) {
+            if (ClassGroupRepository::themesOverlap($themes, ClassGroupRepository::themesFromRow($row))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Shows the themes of restricted groups in the list.
+     *
+     * Contao 6 treats strings returned by label callbacks as plain text, so the HTML is
+     * wrapped in a RecordLabel there (the class does not exist in 5.7).
+     *
+     * @param array<string, mixed> $row
+     */
+    #[AsCallback('tl_pcu_class_group', 'list.label.label_callback')]
+    public function listLabel(array $row): object|string
+    {
+        $html = self::listLabelHtml($row, $this->themeResolver->themeNames());
+
+        return class_exists(RecordLabel::class) ? RecordLabel::fromHtml($html) : $html;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @param array<int, string>   $themeNames
+     */
+    public static function listLabelHtml(array $row, array $themeNames): string
+    {
+        $html = \sprintf(
+            '%s <span class="tl_gray">[%s]</span>',
+            StringUtil::specialchars((string) ($row['title'] ?? '')),
+            StringUtil::specialchars((string) ($row['alias'] ?? '')),
+        );
+
+        $themes = ClassGroupRepository::themesFromRow($row);
+
+        if ([] === $themes) {
+            return $html;
+        }
+
+        $themes = array_map(static fn (int $id): string => $themeNames[$id] ?? '#'.$id, $themes);
+
+        return $html.\sprintf(' <span class="tl_gray">– %s</span>', StringUtil::specialchars(implode(', ', $themes)));
+    }
+
+    /**
+     * The theme restriction as submitted in this request, or as stored if the field is
+     * not part of the submit.
+     *
+     * @return list<int>
+     */
+    private function submittedThemes(DataContainer $dc): array
+    {
+        $value = $this->submittedValue($dc, 'themes');
+
+        if (null !== $value) {
+            return ClassGroupRepository::normalizeThemes(\is_array($value) ? $value : []);
+        }
+
+        return ClassGroupRepository::themesFromRow($dc->getCurrentRecord() ?? []);
+    }
+
+    /**
+     * The raw POST value of a field of this record (also in "edit multiple", where the
+     * fields are suffixed with the record ID), or null if it was not submitted.
+     */
+    private function submittedValue(DataContainer $dc, string $field): mixed
+    {
+        $post = $this->requestStack->getCurrentRequest()?->request;
+
+        if (null === $post) {
+            return null;
+        }
+
+        foreach ([$field, $field.'_'.$dc->id] as $name) {
+            if ($post->has($name)) {
+                return $post->all()[$name];
+            }
+        }
+
+        return null;
     }
 
     public static function isValidAlias(string $alias): bool

@@ -59,6 +59,22 @@ final class SelectionNormalizerTest extends TestCase
         self::assertSame([], SelectionNormalizer::classes([]));
     }
 
+    public function testPreservesSelectionsOfHiddenGroups(): void
+    {
+        $visible = [new ClassGroup(1, 'buttons', 'Buttons', false, [], ['btn-a' => 'A'])];
+        $hidden = [
+            new ClassGroup(2, 'buttons', 'Buttons B', false, [], ['btn-b' => 'B'], [2]),
+            new ClassGroup(3, 'hero', 'Hero A', false, [], ['hero-a' => 'A'], [1]),
+            new ClassGroup(4, 'hero', 'Hero B', false, [], ['hero-b' => 'B'], [2]),
+        ];
+
+        $stored = serialize(['buttons' => ['btn-b'], 'hero' => ['hero-b', 'unknown', 'hero-a'], 'gone' => ['x']]);
+
+        self::assertSame(['hero' => ['hero-b', 'hero-a']], SelectionNormalizer::preserve($stored, $hidden, $visible));
+        self::assertSame([], SelectionNormalizer::preserve($stored, [], $visible));
+        self::assertSame([], SelectionNormalizer::preserve(null, $hidden, $visible));
+    }
+
     /**
      * @return list<ClassGroup>
      */

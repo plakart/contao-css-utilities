@@ -49,6 +49,18 @@
     color: #6b4500;
 }
 
+.pcu-badge--conflict {
+    background: #f8d7d7;
+    color: #7a1c1c;
+}
+
+.pcu-export-filter {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 12px;
+}
+
 .pcu-tree ul.pcu-changes {
     padding: 2px 0 4px 25px;
     font-size: 0.75rem;
