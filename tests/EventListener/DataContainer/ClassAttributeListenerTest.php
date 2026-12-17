@@ -8,6 +8,7 @@ use Contao\DataContainer;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\EventListener\DataContainer\ClassAttributeListener;
 use Plakart\CssUtilitiesBundle\Target\TargetRegistry;
 use Plakart\CssUtilitiesBundle\Tests\DatabaseTestTrait;
@@ -121,7 +122,7 @@ final class ClassAttributeListenerTest extends TestCase
     {
         $id = $this->insert('tl_module', ['type' => 'navigation', 'cssID' => null]);
 
-        $listener = new ClassAttributeListener($this->connection, new TargetRegistry([]), new ClassGroupRepository($this->connection));
+        $listener = new ClassAttributeListener($this->connection, new TargetRegistry([]), new ClassGroupRepository($this->connection), new ThemeResolver($this->connection));
         $row = $this->connection->fetchAssociative('SELECT * FROM tl_module WHERE id = ?', [$id]);
 
         self::assertIsArray($row);
@@ -136,7 +137,57 @@ final class ClassAttributeListenerTest extends TestCase
         $dc = $this->createStub(DataContainer::class);
         $dc->method('__get')->willReturnMap([['table', 'tl_news'], ['id', 1]]);
 
-        (new ClassAttributeListener($connection, new TargetRegistry([]), new ClassGroupRepository($connection)))($dc);
+        (new ClassAttributeListener($connection, new TargetRegistry([]), new ClassGroupRepository($connection), new ThemeResolver($connection)))($dc);
+    }
+
+    public function testUsesTheGroupOfTheRecordsThemeForASharedAlias(): void
+    {
+        [$themeA, $themeB, $moduleA, $moduleB] = $this->twoThemesWithButtons();
+
+        $this->invoke('tl_module', $moduleA);
+        $this->invoke('tl_module', $moduleB);
+
+        self::assertSame(serialize(['', 'a-primary']), $this->fetch('tl_module', $moduleA, 'cssID'));
+        self::assertSame(serialize(['', 'b-primary']), $this->fetch('tl_module', $moduleB, 'cssID'));
+        self::assertSame(serialize(['site' => ['a-primary']]), $this->fetch('tl_module', $moduleA, 'pcuClasses'));
+    }
+
+    public function testKeepsSelectionsOfGroupsHiddenByTheirTheme(): void
+    {
+        [$themeA] = $this->twoThemesWithButtons();
+
+        // Form fields have no theme; with two themes only unrestricted groups are offered
+        self::insertGroup($this->connection, ['title' => 'Form', 'alias' => 'form', 'targets' => ['form_field'], 'themes' => [(string) $themeA]], ['form-a' => 'Form A']);
+
+        $id = $this->insert('tl_form_field', [
+            'type' => 'text',
+            'class' => 'custom form-a',
+            'pcuClasses' => serialize(['form' => ['form-a', 'unknown'], 'width' => ['full--width']]),
+        ]);
+
+        $this->invoke('tl_form_field', $id);
+
+        self::assertSame('custom full--width form-a', $this->fetch('tl_form_field', $id, 'class'));
+        self::assertSame(serialize(['width' => ['full--width'], 'form' => ['form-a']]), $this->fetch('tl_form_field', $id, 'pcuClasses'));
+    }
+
+    /**
+     * Two themes, each with a module and its own "site" group.
+     *
+     * @return array{int, int, int, int}
+     */
+    private function twoThemesWithButtons(): array
+    {
+        $themeA = $this->insert('tl_theme', ['name' => 'A']);
+        $themeB = $this->insert('tl_theme', ['name' => 'B']);
+
+        self::insertGroup($this->connection, ['title' => 'Site', 'alias' => 'site', 'targets' => ['module'], 'themes' => [(string) $themeA]], ['a-primary' => 'A primary']);
+        self::insertGroup($this->connection, ['title' => 'Site', 'alias' => 'site', 'targets' => ['module'], 'themes' => [(string) $themeB]], ['b-primary' => 'B primary']);
+
+        $moduleA = $this->insert('tl_module', ['pid' => $themeA, 'type' => 'navigation', 'pcuClasses' => serialize(['site' => ['a-primary']])]);
+        $moduleB = $this->insert('tl_module', ['pid' => $themeB, 'type' => 'navigation', 'pcuClasses' => serialize(['site' => ['a-primary', 'b-primary']])]);
+
+        return [$themeA, $themeB, $moduleA, $moduleB];
     }
 
     /**
@@ -159,6 +210,6 @@ final class ClassAttributeListenerTest extends TestCase
         $dc = $this->createStub(DataContainer::class);
         $dc->method('__get')->willReturnMap([['table', $table], ['id', $id]]);
 
-        (new ClassAttributeListener($this->connection, new TargetRegistry([]), new ClassGroupRepository($this->connection)))($dc);
+        (new ClassAttributeListener($this->connection, new TargetRegistry([]), new ClassGroupRepository($this->connection), new ThemeResolver($this->connection)))($dc);
     }
 }

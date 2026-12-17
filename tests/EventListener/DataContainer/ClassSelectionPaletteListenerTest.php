@@ -8,6 +8,7 @@ use Contao\DataContainer;
 use Doctrine\DBAL\Connection;
 use PHPUnit\Framework\TestCase;
 use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\EventListener\DataContainer\ClassSelectionPaletteListener;
 use Plakart\CssUtilitiesBundle\EventListener\DataContainer\UtilityPaletteListener;
 use Plakart\CssUtilitiesBundle\Target\TargetRegistry;
@@ -112,6 +113,7 @@ final class ClassSelectionPaletteListenerTest extends TestCase
             new ClassGroupRepository($this->connection),
             $this->connection,
             new UtilityPaletteListener(),
+            new ThemeResolver($this->connection),
         );
 
         $listener($dc);

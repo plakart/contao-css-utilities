@@ -30,6 +30,9 @@ services:
     Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository:
         public: true
 
+    Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver:
+        public: true
+
     # Registered as array callbacks in LoadDataContainerListener
     Plakart\CssUtilitiesBundle\EventListener\DataContainer\ClassSelectionPaletteListener:
         public: true
