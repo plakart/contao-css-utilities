@@ -74,4 +74,23 @@ class PresetExporter
 
         return new Preset($groups, $spacing);
     }
+
+    /**
+     * The first alias used by several groups of the preset (groups of different themes
+     * may share an alias, a preset file may not), or null.
+     */
+    public static function findDuplicateAlias(Preset $preset): ?string
+    {
+        $seen = [];
+
+        foreach ($preset->groups as $group) {
+            if (isset($seen[$group->alias])) {
+                return $group->alias;
+            }
+
+            $seen[$group->alias] = true;
+        }
+
+        return null;
+    }
 }

@@ -207,6 +207,71 @@ final class PresetImporterTest extends TestCase
         self::assertSame(0, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_pcu_class'));
     }
 
+    public function testImportsIntoThemesWithTheSameAliases(): void
+    {
+        $importer = new PresetImporter($this->connection);
+
+        self::assertSame(2, $importer->apply($this->fixture(), theme: 1)['groups']);
+        self::assertSame(2, $importer->apply($this->fixture(), theme: 2)['groups']);
+        self::assertFalse($importer->plan($this->fixture(), 1)->hasChanges());
+        self::assertFalse($importer->plan($this->fixture(), 2)->hasChanges());
+
+        $rows = $this->connection->fetchAllAssociative("SELECT id, themes FROM tl_pcu_class_group WHERE alias = 'buttons' ORDER BY id");
+        self::assertSame([serialize(['1']), serialize(['2'])], array_column($rows, 'themes'));
+        self::assertSame(6, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_pcu_class'));
+
+        // A third theme gets its own groups, the plan knows its target theme
+        $plan = $importer->plan($this->fixture(), 3);
+        self::assertSame(3, $plan->theme);
+        self::assertSame(2, $plan->countNewGroups());
+        self::assertSame(0, $plan->countConflicts());
+    }
+
+    public function testThemeImportUsesUnrestrictedGroupsOfTheSameAlias(): void
+    {
+        $shared = self::insertGroup($this->connection, ['title' => 'Button-Stil', 'alias' => 'buttons', 'targets' => ['content'], 'contentTypes' => ['hyperlink']], [
+            'btn_hyperlink_primary' => 'Button primär',
+        ]);
+
+        $importer = new PresetImporter($this->connection);
+        $plan = $importer->plan($this->fixture(), 1);
+
+        self::assertFalse($plan->groups[0]['isNew']);
+        self::assertTrue($plan->groups[0]['classes'][1]['isNew']);
+
+        $importer->apply($this->fixture(), theme: 1);
+
+        self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_pcu_class WHERE pid = ?', [$shared]));
+        self::assertNull($this->connection->fetchOne('SELECT themes FROM tl_pcu_class_group WHERE id = ?', [$shared]), 'themes never change');
+    }
+
+    public function testThemeImportPrefersTheGroupOfTheTheme(): void
+    {
+        self::insertGroup($this->connection, ['title' => 'Shared', 'alias' => 'buttons', 'targets' => ['content']]);
+        $own = self::insertGroup($this->connection, ['title' => 'Own', 'alias' => 'buttons', 'targets' => ['content'], 'themes' => ['1']]);
+
+        new PresetImporter($this->connection)->apply($this->fixture(), theme: 1);
+
+        self::assertSame(2, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM tl_pcu_class WHERE pid = ?', [$own]));
+    }
+
+    public function testImportWithoutThemeSkipsAliasesOfThemeGroups(): void
+    {
+        self::insertGroup($this->connection, ['title' => 'Button-Stil', 'alias' => 'buttons', 'targets' => ['content'], 'themes' => ['1']]);
+
+        $importer = new PresetImporter($this->connection);
+        $plan = $importer->plan($this->fixture());
+
+        self::assertTrue($plan->groups[0]['conflict'] ?? false);
+        self::assertFalse($plan->groups[1]['conflict'] ?? false);
+        self::assertSame(1, $plan->countConflicts());
+        self::assertSame(1, $plan->countNewGroups());
+        self::assertSame(1, $plan->countNewClasses());
+
+        self::assertSame(['groups' => 1, 'classes' => 1, 'spacing' => 0, 'updatedGroups' => 0, 'updatedClasses' => 0, 'updatedSpacing' => 0], $importer->apply($this->fixture()));
+        self::assertSame(1, (int) $this->connection->fetchOne("SELECT COUNT(*) FROM tl_pcu_class_group WHERE alias = 'buttons'"));
+    }
+
     private function fixture(): Preset
     {
         return PresetSerializer::fromJson((string) file_get_contents(__DIR__.'/../Fixtures/preset.json'));

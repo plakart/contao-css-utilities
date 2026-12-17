@@ -6,6 +6,23 @@
         <a href="{{ path('contao_backend', {do: 'pcu_css_classes'}) }}" class="header_back" accesskey="b">{{ 'MSC.backBT'|trans }}</a>
     </div>
 
+    {% if export_error %}
+        <p class="tl_error">{{ export_error }}</p>
+    {% endif %}
+
+    {% if themes is not empty %}
+        <form method="get" class="tl_form pcu-export-filter" data-turbo="false">
+            <label for="ctrl_theme">{{ 'MSC.pcu_export_theme'|trans }}</label>
+            <select name="theme" id="ctrl_theme" class="tl_select">
+                <option value="">{{ 'MSC.pcu_all_themes_export'|trans }}</option>
+                {% for id, name in themes %}
+                    <option value="{{ id }}"{{ id == theme ? ' selected' : '' }}>{{ name }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="tl_submit">{{ 'MSC.pcu_export_filter'|trans }}</button>
+        </form>
+    {% endif %}
+
     {% if groups is empty and spacing is empty %}
         <p class="tl_info">{{ 'MSC.pcu_export_empty'|trans }}</p>
     {% else %}
@@ -19,7 +36,7 @@
                         <legend>
                             <label>
                                 <input type="checkbox" class="tl_checkbox" name="groups[]" value="{{ group.id }}" checked>
-                                {{ group.title }} <span class="tl_gray">[{{ group.alias }}]</span>
+                                {{ group.title }} <span class="tl_gray">[{{ group.alias }}]{% if group.themes is not empty %} – {{ group.themes|join(', ') }}{% endif %}</span>
                             </label>
                         </legend>
                         <ul>

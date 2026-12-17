@@ -22,6 +22,14 @@
         <a href="{{ path('plakart_css_utilities_import') }}" class="header_back" accesskey="b">{{ 'MSC.backBT'|trans }}</a>
     </div>
 
+    {% if has_themes %}
+        <p class="tl_info">{{ theme_name ? 'MSC.pcu_import_into_theme'|trans([theme_name]) : 'MSC.pcu_import_into_all'|trans }}</p>
+    {% endif %}
+
+    {% if plan.countConflicts() > 0 %}
+        <p class="tl_error">{{ 'MSC.pcu_import_conflicts_hint'|trans }}</p>
+    {% endif %}
+
     {% if not plan.hasChanges() %}
         <p class="tl_info">{{ 'MSC.pcu_import_nothing_new'|trans }}</p>
     {% elseif plan.countChangedGroups() + plan.countChangedClasses() + plan.countChangedSpacing() > 0 %}
@@ -32,13 +40,17 @@
         <input type="hidden" name="REQUEST_TOKEN" value="{{ contao.request_token }}">
         <input type="hidden" name="step" value="apply">
         <input type="hidden" name="json" value="{{ json }}">
+        <input type="hidden" name="theme" value="{{ theme }}">
 
         <div class="tl_formbody_edit">
             {% for item in plan.groups %}
                 {% set group = item.group %}
                 <fieldset class="tl_box pcu-tree">
                     <legend>
-                        {% if item.isNew %}
+                        {% if item.conflict ?? false %}
+                            {{ group.title }} <span class="tl_gray">[{{ group.alias }}]</span>
+                            <span class="pcu-badge pcu-badge--conflict">{{ 'MSC.pcu_import_conflict'|trans }}</span>
+                        {% elseif item.isNew %}
                             <label>
                                 <input type="checkbox" class="tl_checkbox" name="groups[]" value="{{ group.alias }}" checked>
                                 {{ group.title }} <span class="tl_gray">[{{ group.alias }}]</span>
@@ -59,7 +71,9 @@
                         {% for entry in item.classes %}
                             {% set class = entry.class %}
                             <li>
-                                {% if entry.isNew %}
+                                {% if item.conflict ?? false %}
+                                    <span class="tl_gray">{{ class.label }} <code>.{{ class.class|replace({' ': ' .'}) }}</code></span>
+                                {% elseif entry.isNew %}
                                     <label>
                                         <input type="checkbox" class="tl_checkbox" name="classes[{{ group.alias }}][]" value="{{ class.class }}" checked>
                                         {{ class.label }} <code>.{{ class.class|replace({' ': ' .'}) }}</code>
@@ -90,7 +104,9 @@
                             {% set step = entry.step %}
                             {% set name = step.step ~ (step.label ? ' – ' ~ step.label : '') %}
                             <li>
-                                {% if entry.isNew %}
+                                {% if item.conflict ?? false %}
+                                    <span class="tl_gray">{{ class.label }} <code>.{{ class.class|replace({' ': ' .'}) }}</code></span>
+                                {% elseif entry.isNew %}
                                     <label>
                                         <input type="checkbox" class="tl_checkbox" name="spacing[]" value="{{ step.step }}" checked>
                                         {{ name }} <span class="pcu-badge pcu-badge--new">{{ 'MSC.pcu_import_new'|trans }}</span>

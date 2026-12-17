@@ -7,6 +7,8 @@ namespace Plakart\CssUtilitiesBundle\Controller\Backend;
 use Contao\CoreBundle\Controller\Backend\AbstractBackendController;
 use Contao\CoreBundle\Security\ContaoCorePermissions;
 use Doctrine\DBAL\Connection;
+use Plakart\CssUtilitiesBundle\ClassSelection\ClassGroupRepository;
+use Plakart\CssUtilitiesBundle\ClassSelection\ThemeResolver;
 use Plakart\CssUtilitiesBundle\Preset\PresetExporter;
 use Plakart\CssUtilitiesBundle\Preset\PresetSerializer;
 use Plakart\CssUtilitiesBundle\Widget\ClassSelectionWidget;
@@ -24,6 +26,7 @@ class ExportController extends AbstractBackendController
     public function __construct(
         private readonly Connection $connection,
         private readonly PresetExporter $exporter,
+        private readonly ThemeResolver $themes,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -32,6 +35,11 @@ class ExportController extends AbstractBackendController
     {
         $this->denyAccessUnlessGranted(ContaoCorePermissions::USER_CAN_ACCESS_MODULE, 'pcu_css_classes');
 
+        $themes = $this->themes->themeNames();
+        $theme = $request->query->getInt('theme');
+        $theme = isset($themes[$theme]) ? $theme : null;
+        $error = null;
+
         if ($request->isMethod('POST')) {
             $preset = $this->exporter->export(
                 self::ids($request->request->all('groups')),
@@ -39,6 +47,14 @@ class ExportController extends AbstractBackendController
                 self::ids($request->request->all('spacing')),
             );
 
+            $duplicate = PresetExporter::findDuplicateAlias($preset);
+
+            if (null !== $duplicate) {
+                $error = \sprintf($this->translator->trans('MSC.pcu_export_duplicate', [], 'contao_default'), $duplicate);
+            }
+        }
+
+        if ($request->isMethod('POST') && null === $error) {
             $response = new Response(PresetSerializer::toJson($preset));
             $response->headers->set('Content-Type', 'application/json; charset=utf-8');
             $response->headers->set('Content-Disposition', HeaderUtils::makeDisposition(
@@ -54,7 +70,10 @@ class ExportController extends AbstractBackendController
         return $this->render('@Contao/backend/pcu_css_classes/export.html.twig', [
             'headline' => $this->translator->trans('MSC.pcu_export_headline', [], 'contao_default'),
             'title' => $this->translator->trans('MSC.pcu_export_headline', [], 'contao_default'),
-            'groups' => $this->loadTree(),
+            'groups' => $this->loadTree($theme, $themes),
+            'themes' => $themes,
+            'theme' => $theme,
+            'export_error' => $error,
             'spacing' => $this->connection->fetchAllAssociative('SELECT step, label FROM tl_pcu_spacing ORDER BY step'),
         ]);
     }
@@ -70,9 +89,13 @@ class ExportController extends AbstractBackendController
     }
 
     /**
-     * @return list<array{id: int, title: string, alias: string, classes: list<array{id: int, label: string, cssClass: string}>}>
+     * Groups visible in the theme (all groups if null) with their classes.
+     *
+     * @param array<int, string> $themeNames
+     *
+     * @return list<array{id: int, title: string, alias: string, themes: list<string>, classes: list<array{id: int, label: string, cssClass: string}>}>
      */
-    private function loadTree(): array
+    private function loadTree(?int $theme, array $themeNames): array
     {
         $classes = [];
 
@@ -82,11 +105,18 @@ class ExportController extends AbstractBackendController
 
         $groups = [];
 
-        foreach ($this->connection->fetchAllAssociative('SELECT id, title, alias FROM tl_pcu_class_group ORDER BY title, id') as $row) {
+        foreach ($this->connection->fetchAllAssociative('SELECT id, title, alias, themes FROM tl_pcu_class_group ORDER BY title, id') as $row) {
+            $groupThemes = ClassGroupRepository::themesFromRow($row);
+
+            if (null !== $theme && [] !== $groupThemes && !\in_array($theme, $groupThemes, true)) {
+                continue;
+            }
+
             $groups[] = [
                 'id' => (int) $row['id'],
                 'title' => (string) $row['title'],
                 'alias' => (string) $row['alias'],
+                'themes' => array_map(static fn (int $id): string => $themeNames[$id] ?? '#'.$id, $groupThemes),
                 'classes' => $classes[(int) $row['id']] ?? [],
             ];
         }

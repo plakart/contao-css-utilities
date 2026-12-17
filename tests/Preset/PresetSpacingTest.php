@@ -13,6 +13,7 @@ use Plakart\CssUtilitiesBundle\Preset\Preset;
 use Plakart\CssUtilitiesBundle\Preset\PresetExporter;
 use Plakart\CssUtilitiesBundle\Preset\PresetImporter;
 use Plakart\CssUtilitiesBundle\Preset\PresetSerializer;
+use Plakart\CssUtilitiesBundle\Preset\PresetSources;
 use Plakart\CssUtilitiesBundle\Preset\PresetSpacingStep;
 use Plakart\CssUtilitiesBundle\Tests\DatabaseTestTrait;
 
@@ -138,7 +139,7 @@ final class PresetSpacingTest extends TestCase
         file_put_contents($file, self::JSON);
 
         try {
-            $migration = new PresetFileMigration($this->connection, new PresetImporter($this->connection), $file);
+            $migration = new PresetFileMigration($this->connection, new PresetImporter($this->connection), new PresetSources([['path' => $file, 'name' => 'preset.json', 'theme' => null]]));
 
             self::assertTrue($migration->shouldRun());
             self::assertStringContainsString('2 additional spacing steps', (string) $migration->run()->getMessage());

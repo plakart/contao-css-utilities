@@ -12,7 +12,13 @@ use Plakart\CssUtilitiesBundle\EventListener\DataContainer\ClassGroupListener;
  * Imports presets: groups are matched by alias, classes by CSS class within their group.
  *
  * New records are created. Existing records are only changed if they are explicitly
- * listed in $updates; alias and CSS class (the matching keys) never change.
+ * listed in $updates; alias, CSS class (the matching keys) and themes never change.
+ *
+ * With a target theme, groups are matched among the groups visible in that theme
+ * (restricted to it first, then unrestricted) and new groups are restricted to it.
+ * Without one, groups are matched among unrestricted groups; an alias that is only
+ * used by theme-restricted groups is a conflict and skipped (a new unrestricted group
+ * would share the alias with them).
  *
  * @phpstan-import-type Change from ImportPlan
  *
@@ -25,9 +31,9 @@ class PresetImporter
     {
     }
 
-    public function plan(Preset $preset): ImportPlan
+    public function plan(Preset $preset, ?int $theme = null): ImportPlan
     {
-        $existing = $this->loadExisting();
+        [$existing, $conflicts] = $this->loadExisting($theme);
         $groups = [];
 
         foreach ($preset->groups as $group) {
@@ -49,6 +55,7 @@ class PresetImporter
                 'isNew' => null === $existingGroup,
                 'changes' => null === $existingGroup ? [] : self::groupChanges($existingGroup, $group),
                 'classes' => $classes,
+                'conflict' => isset($conflicts[$group->alias]),
             ];
         }
 
@@ -65,26 +72,31 @@ class PresetImporter
             ];
         }
 
-        return new ImportPlan($groups, $spacing);
+        return new ImportPlan($groups, $spacing, $theme);
     }
 
     /**
      * @param array<string, list<string>>|null                                                              $selection        group alias => new CSS classes to import; null = everything new
      * @param array{groups?: list<string>, classes?: array<string, list<string>>, spacing?: list<int>}|null $updates          existing groups (aliases), classes (alias => CSS classes) and spacing steps to overwrite with the preset values
      * @param list<int>|null                                                                                $spacingSelection new spacing steps to import; null = all new ones
+     * @param int|null                                                                                      $theme            target theme: new groups are restricted to it; null = unrestricted
      *
      * @return array{groups: int, classes: int, spacing: int, updatedGroups: int, updatedClasses: int, updatedSpacing: int}
      */
-    public function apply(Preset $preset, ?array $selection = null, ?array $updates = null, ?array $spacingSelection = null): array
+    public function apply(Preset $preset, ?array $selection = null, ?array $updates = null, ?array $spacingSelection = null, ?int $theme = null): array
     {
-        return $this->connection->transactional(function () use ($preset, $selection, $updates, $spacingSelection): array {
-            $existing = $this->loadExisting();
+        return $this->connection->transactional(function () use ($preset, $selection, $updates, $spacingSelection, $theme): array {
+            [$existing, $conflicts] = $this->loadExisting($theme);
             $result = ['groups' => 0, 'classes' => 0, 'spacing' => 0, 'updatedGroups' => 0, 'updatedClasses' => 0, 'updatedSpacing' => 0];
 
             $this->applySpacing($preset, $spacingSelection, $updates['spacing'] ?? [], $result);
 
             foreach ($preset->groups as $group) {
                 $existingGroup = $existing[$group->alias] ?? null;
+
+                if (isset($conflicts[$group->alias])) {
+                    continue;
+                }
 
                 if (null !== $existingGroup) {
                     $result['updatedGroups'] += $this->updateGroup($existingGroup, $group, \in_array($group->alias, $updates['groups'] ?? [], true));
@@ -102,7 +114,7 @@ class PresetImporter
                 ));
 
                 if (null === $existingGroup) {
-                    $groupId = $this->insertGroup($group);
+                    $groupId = $this->insertGroup($group, $theme);
                     ++$result['groups'];
                 } else {
                     $groupId = $existingGroup['id'];
@@ -276,10 +288,11 @@ class PresetImporter
         return $count;
     }
 
-    private function insertGroup(PresetGroup $group): int
+    private function insertGroup(PresetGroup $group, ?int $theme): int
     {
         $this->connection->insert('tl_pcu_class_group', [
             'tstamp' => time(),
+            'themes' => null === $theme ? null : serialize([(string) $theme]),
             'title' => $group->title,
             'alias' => $group->alias,
             'multiple' => (int) $group->multiple,
@@ -329,15 +342,43 @@ class PresetImporter
     }
 
     /**
-     * @return array<string, ExistingGroup>
+     * Existing groups by alias in the scope of the target theme, and the aliases that
+     * conflict (only used by groups outside the scope that a new group would overlap).
+     *
+     * @return array{0: array<string, ExistingGroup>, 1: array<string, true>}
      */
-    private function loadExisting(): array
+    private function loadExisting(?int $theme): array
     {
         $existing = [];
+        $priority = [];
+        $conflicts = [];
         $aliases = [];
 
-        foreach ($this->connection->fetchAllAssociative('SELECT * FROM tl_pcu_class_group') as $row) {
-            $existing[(string) $row['alias']] = [
+        foreach ($this->connection->fetchAllAssociative('SELECT * FROM tl_pcu_class_group ORDER BY id') as $row) {
+            $alias = (string) $row['alias'];
+            $themes = ClassGroupRepository::themesFromRow($row);
+
+            // Restricted to the target theme beats unrestricted; other groups are out of scope
+            $rank = match (true) {
+                null !== $theme && \in_array($theme, $themes, true) => 2,
+                [] === $themes => 1,
+                default => 0,
+            };
+
+            if (0 === $rank) {
+                if (null === $theme) {
+                    $conflicts[$alias] = true;
+                }
+
+                continue;
+            }
+
+            if (($priority[$alias] ?? 0) >= $rank) {
+                continue;
+            }
+
+            $priority[$alias] = $rank;
+            $existing[$alias] = [
                 'id' => (int) $row['id'],
                 'title' => (string) $row['title'],
                 'multiple' => (bool) $row['multiple'],
@@ -345,8 +386,11 @@ class PresetImporter
                 'published' => (bool) $row['published'],
                 'classes' => [],
             ];
+        }
 
-            $aliases[(int) $row['id']] = (string) $row['alias'];
+        foreach ($existing as $alias => $group) {
+            $aliases[$group['id']] = $alias;
+            unset($conflicts[$alias]);
         }
 
         foreach ($this->connection->fetchAllAssociative('SELECT id, pid, cssClass, label, published FROM tl_pcu_class') as $row) {
@@ -359,6 +403,6 @@ class PresetImporter
             }
         }
 
-        return $existing;
+        return [$existing, $conflicts];
     }
 }

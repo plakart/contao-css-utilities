@@ -22,20 +22,36 @@
                     <input type="file" name="preset" id="ctrl_preset" accept=".json,application/json">
                     <p class="tl_help tl_tip">{{ 'MSC.pcu_import_upload_help'|trans }}</p>
                 </div>
+                {% if themes is not empty %}
+                    <div class="widget">
+                        <h3><label for="ctrl_theme">{{ 'MSC.pcu_import_theme'|trans }}</label></h3>
+                        <select name="theme" id="ctrl_theme" class="tl_select">
+                            <option value="">{{ 'MSC.pcu_all_themes'|trans }}</option>
+                            {% for id, name in themes %}
+                                <option value="{{ id }}">{{ name }}</option>
+                            {% endfor %}
+                        </select>
+                        <p class="tl_help tl_tip">{{ 'MSC.pcu_import_theme_help'|trans }}</p>
+                    </div>
+                {% endif %}
             </fieldset>
         </div>
 
         <div class="tl_formbody_submit">
             <div class="tl_submit_container">
                 <button type="submit" name="source" value="upload" class="tl_submit">{{ 'MSC.pcu_import_preview'|trans }}</button>
-                {% if preset_file %}
-                    <button type="submit" name="source" value="file" class="tl_submit" formnovalidate>{{ 'MSC.pcu_import_load_file'|trans }}</button>
-                {% endif %}
+                {% for file in preset_files %}
+                    <button type="submit" name="source" value="file-{{ file.index }}" class="tl_submit" formnovalidate title="{{ file.path }}">
+                        {{- file.theme ? 'MSC.pcu_import_load_theme_file'|trans([file.theme]) : 'MSC.pcu_import_load_file'|trans -}}
+                    </button>
+                {% endfor %}
             </div>
         </div>
     </form>
 
-    {% if preset_file %}
-        <p class="tl_info pcu-import-file">{{ 'MSC.pcu_import_file_found'|trans([preset_file]) }}</p>
-    {% endif %}
+    {% for file in preset_files %}
+        <p class="tl_info pcu-import-file">
+            {{- file.theme ? 'MSC.pcu_import_theme_file_found'|trans([file.path, file.theme]) : 'MSC.pcu_import_file_found'|trans([file.path]) -}}
+        </p>
+    {% endfor %}
 {% endblock %}
